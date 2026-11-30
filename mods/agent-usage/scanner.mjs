@@ -220,7 +220,13 @@ function aggregate(entries, days) {
 
 const netError = (err) => (err?.cause?.code === "SELF_SIGNED_CERT_IN_CHAIN" ? "tls" : "network");
 const exists = (...parts) => fs.existsSync(path.join(HOME, ...parts));
-const minutesLabel = (m) => (m == null ? null : m === 300 ? "5 saat" : m === 10080 ? "Hafta" : m % 1440 === 0 ? `${m / 1440} gün` : m % 60 === 0 ? `${m / 60} saat` : `${m} dk`);
+const minutesLabel = (m) => (m == null ? null : m === 300 ? "5h" : m === 10080 ? "week" : `${m}m`);
+const systemLocale = () => {
+  let intl = "";
+  try { intl = Intl.DateTimeFormat().resolvedOptions().locale; } catch {}
+  const env = process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || "";
+  return process.platform === "win32" ? intl || env : env.replace(/^(C|POSIX)(..*)?$/, "") || intl;
+};
 const toMs = (x) => {
   if (x == null || x === "") return null;
   if (typeof x === "number" || /^\d+$/.test(x)) { const n = Number(x); return n < 1e12 ? n * 1000 : n; }
@@ -254,7 +260,7 @@ async function claudeLimits() {
     if (!r.ok) return { plan, error: `http-${r.status}` };
     const j = await r.json();
     const win = (label, w) => (w && typeof w.utilization === "number" ? { label, percent: w.utilization, resetsAt: Date.parse(w.resets_at) || null } : null);
-    return { plan, bars: [win("5 saat", j.five_hour), win("Hafta", j.seven_day)].filter(Boolean) };
+    return { plan, bars: [win("5h", j.five_hour), win("week", j.seven_day)].filter(Boolean) };
   } catch (err) {
     return { plan, error: netError(err) };
   }
@@ -269,7 +275,7 @@ function codexLimits(entries) {
     const resetsAt = w.resets_at ? w.resets_at * 1000 : w.resets_in_seconds != null ? best.at + w.resets_in_seconds * 1000 : null;
     return { label: minutesLabel(w.window_minutes) ?? fallback, percent: w.used_percent, resetsAt };
   };
-  return { plan: best.plan, observedAt: best.at, bars: [win("5 saat", best.primary), win("Hafta", best.secondary)].filter(Boolean) };
+  return { plan: best.plan, observedAt: best.at, bars: [win("5h", best.primary), win("week", best.secondary)].filter(Boolean) };
 }
 
 let sqlite;
@@ -354,7 +360,7 @@ async function antigravityUsage() {
       if (typeof fraction !== "number") continue;
       const reset = pbGet(quota, 2);
       const resetsAt = reset ? (pbGet(reset, 1) ?? 0) * 1000 || null : null;
-      const group = /^gemini/i.test(label) ? "Gemini" : "Diğer";
+      const group = /^gemini/i.test(label) ? "gemini" : "other";
       const g = groups.get(group);
       if (!g || fraction < g.fraction) groups.set(group, { fraction, resetsAt });
     }
@@ -391,9 +397,9 @@ async function kimiLimits() {
     const bars = (j.limits ?? []).map((l) => {
       const w = l.window ?? {};
       const mult = Object.entries(unit).find(([k]) => String(w.timeUnit ?? "").toUpperCase().includes(k))?.[1];
-      return win(minutesLabel(w.duration != null && mult ? w.duration * mult : null) ?? "Limit", l.detail ?? l);
+      return win(minutesLabel(w.duration != null && mult ? w.duration * mult : null) ?? "limit", l.detail ?? l);
     });
-    bars.push(win("Hafta", j.usage));
+    bars.push(win("week", j.usage));
     return { bars: bars.filter(Boolean) };
   } catch (err) {
     return { error: netError(err) };
@@ -427,7 +433,7 @@ async function cursorLimits(month) {
     for (const [model, u] of Object.entries(j)) {
       if (!u || typeof u !== "object") continue;
       requests += u.numRequests ?? 0;
-      if (u.maxRequestUsage) bars.push({ label: "Ay", percent: ((u.numRequests ?? 0) / u.maxRequestUsage) * 100, resetsAt, model });
+      if (u.maxRequestUsage) bars.push({ label: "month", percent: ((u.numRequests ?? 0) / u.maxRequestUsage) * 100, resetsAt, model });
     }
     month.requests = requests;
     month.since = start;
@@ -524,7 +530,7 @@ async function main() {
   for (const [key, a] of Object.entries(agents)) a.loggedIn = Boolean(loggedIn[key]);
 
   try { saveCache(cache); } catch {}
-  process.stdout.write(JSON.stringify({ at: now, days, agents, herdrSeen: herdrSeen() }));
+  process.stdout.write(JSON.stringify({ at: now, days, locale: systemLocale(), agents, herdrSeen: herdrSeen() }));
 }
 
 main().catch((err) => {

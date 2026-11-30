@@ -1,6 +1,6 @@
 # Agent usage — a Herdr mod
 
-Daily and weekly usage plus rate-limit bars for the coding agents you use — Claude Code, Codex, OpenCode, Antigravity, Kimi Code, Cursor — in a small card list at the bottom of Herdr's sidebar.
+Daily and weekly usage plus rate-limit bars for the coding agents you use — Claude Code, Codex, OpenCode, Antigravity, Kimi Code, Cursor — in a small card list at the bottom of Herdr's sidebar. Shown in Turkish on Turkish systems, English everywhere else.
 
 ![Agent usage](preview.png)
 

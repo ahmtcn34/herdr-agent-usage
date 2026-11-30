@@ -3,7 +3,117 @@ import { v_flex, h_flex } from "gpui-base";
 import { agents, theme, exec, appHome, checking, window, layout, nextCommand } from "herdr";
 
 const REFRESH_MS = 120000;
-const DAY_NAMES = ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"];
+
+const STRINGS = {
+  en: {
+    days: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+    windows: { "5h": "5 hours", week: "Week", month: "Month", gemini: "Gemini", other: "Other", limit: "Limit" },
+    span: (m) => (m % 1440 === 0 ? `${m / 1440} days` : m % 60 === 0 ? `${m / 60} hours` : `${m} min`),
+    noData: {
+      copilot: "Copilot keeps no local usage or quota record",
+      antigravity: "Sign in to the Antigravity IDE to see its quota",
+      cursor: "Sign in to Cursor to see this month's requests",
+    },
+    errors: {
+      "no-login": "Not signed in",
+      expired: "Session expired: refreshes when you open the agent",
+      tls: "Couldn't read limits: certificate error",
+      network: "Couldn't read limits: offline",
+      format: "Couldn't decode the quota record",
+      "http-429": "Limit service busy, will retry",
+    },
+    errorOther: (e) => `Couldn't read limits (${e})`,
+    pct: (n) => `${n}%`,
+    fresh: "new",
+    wasReset: "reset",
+    resetsAt: (day, time) => `resets ${day} ${time}`,
+    used: (label, p, reset) => `${label}: ${p} used · ${reset}`,
+    now: "now",
+    minutesAgo: (n) => `${n} min`,
+    hoursAgo: (n) => `${n} h`,
+    daysAgo: (n) => `${n} d`,
+    breakdown: (label, t, n) => `${label}: input ${n(t.input)} · output ${n(t.output)} · cache write ${n(t.cacheWrite)} · cache read ${n(t.cacheRead)} · ${t.requests} requests`,
+    today: "Today",
+    thisWeek: "This week",
+    thisMonth: "This month",
+    sevenDays: "7 days",
+    requests: (n) => `${n} requests`,
+    panes: (n) => `${n} open pane${n === 1 ? "" : "s"}`,
+    plan: "Plan",
+    costNote: "Cost is estimated at API list prices",
+    ideRecord: (a) => `IDE record, ${a} ago`,
+    stale: "From the last successful read",
+    unreadable: "This agent's usage can't be read",
+    noUsage: "No usage data",
+    refresh: "Click to refresh",
+    loading: "Reading…",
+    none: "No agents found",
+    nodeMissing: "node not found",
+    nodeExit: (c) => `node exit code ${c}`,
+  },
+  tr: {
+    days: ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"],
+    windows: { "5h": "5 saat", week: "Hafta", month: "Ay", gemini: "Gemini", other: "Diğer", limit: "Limit" },
+    span: (m) => (m % 1440 === 0 ? `${m / 1440} gün` : m % 60 === 0 ? `${m / 60} saat` : `${m} dk`),
+    noData: {
+      copilot: "Copilot yerelde kullanım ya da kota kaydı tutmuyor",
+      antigravity: "Antigravity IDE'de oturum açınca kota görünür",
+      cursor: "Cursor'da oturum açınca aylık istek sayısı görünür",
+    },
+    errors: {
+      "no-login": "Giriş yok",
+      expired: "Oturum süresi dolmuş: ajanı açınca yenilenir",
+      tls: "Limitler okunamadı: sertifika hatası",
+      network: "Limitler okunamadı: bağlantı yok",
+      format: "Kota kaydı çözülemedi",
+      "http-429": "Limit servisi yoğun, sonra denenecek",
+    },
+    errorOther: (e) => `Limitler okunamadı (${e})`,
+    pct: (n) => `%${n}`,
+    fresh: "yeni",
+    wasReset: "sıfırlandı",
+    resetsAt: (day, time) => `${day} ${time}'da sıfırlanır`,
+    used: (label, p, reset) => `${label}: ${p} kullanıldı · ${reset}`,
+    now: "şimdi",
+    minutesAgo: (n) => `${n} dk`,
+    hoursAgo: (n) => `${n} sa`,
+    daysAgo: (n) => `${n} gün`,
+    breakdown: (label, t, n) => `${label}: giriş ${n(t.input)} · çıkış ${n(t.output)} · cache yazma ${n(t.cacheWrite)} · cache okuma ${n(t.cacheRead)} · ${t.requests} istek`,
+    today: "Bugün",
+    thisWeek: "Bu hafta",
+    thisMonth: "Bu ay",
+    sevenDays: "7 gün",
+    requests: (n) => `${n} istek`,
+    panes: (n) => `${n} açık pane`,
+    plan: "Plan",
+    costNote: "Maliyet API liste fiyatıyla tahmindir",
+    ideRecord: (a) => `IDE kaydı, ${a} önce`,
+    stale: "Son başarılı okumadan",
+    unreadable: "Bu ajanın kullanım verisi okunamıyor",
+    noUsage: "Kullanım verisi yok",
+    refresh: "Yenilemek için tıkla",
+    loading: "Okunuyor…",
+    none: "Ajan bulunamadı",
+    nodeMissing: "node bulunamadı",
+    nodeExit: (c) => `node çıkış kodu ${c}`,
+  },
+};
+
+let L = STRINGS.en;
+
+function useLanguage(data) {
+  let locale = data?.locale;
+  if (!locale) {
+    try { locale = Intl.DateTimeFormat().resolvedOptions().locale; } catch {}
+  }
+  L = /^tr([-_.]|$)/i.test(locale ?? "") ? STRINGS.tr : STRINGS.en;
+}
+
+function windowLabel(label) {
+  if (L.windows[label]) return L.windows[label];
+  const m = /^(\d+)m$/.exec(label ?? "");
+  return m ? L.span(Number(m[1])) : label ?? "";
+}
 
 const SOURCES = {
   claude: { name: "Claude", icon: "icons/claude.svg", match: /^claude/ },
@@ -13,21 +123,6 @@ const SOURCES = {
   kimi: { name: "Kimi Code", icon: "icons/kimi.svg", match: /^kimi/ },
   cursor: { name: "Cursor", icon: "icons/cursor.svg", match: /^cursor/ },
   copilot: { name: "Copilot", icon: "icons/copilot.svg", match: /^copilot/ },
-};
-
-const NO_DATA = {
-  copilot: "Copilot yerelde kullanım ya da kota kaydı tutmuyor",
-  antigravity: "Antigravity IDE'de oturum açınca kota görünür",
-  cursor: "Cursor'da oturum açınca aylık istek sayısı görünür",
-};
-
-const LIMIT_ERRORS = {
-  "no-login": "Giriş yok",
-  expired: "Oturum süresi dolmuş: ajanı açınca yenilenir",
-  tls: "Limitler okunamadı: sertifika hatası",
-  network: "Limitler okunamadı: bağlantı yok",
-  format: "Kota kaydı çözülemedi",
-  "http-429": "Limit servisi yoğun, sonra denenecek",
 };
 
 function find(node, id) {
@@ -63,30 +158,29 @@ const pad = (n) => String(n).padStart(2, "0");
 
 function resetShort(ms, now) {
   if (!ms) return "";
-  if (ms <= now) return "yeni";
+  if (ms <= now) return L.fresh;
   const d = new Date(ms);
   if (ms - now < 86400000 && d.getDate() === new Date(now).getDate()) return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  return DAY_NAMES[d.getDay()];
+  return L.days[d.getDay()];
 }
 
 function resetLong(ms, now) {
   if (!ms) return "";
-  if (ms <= now) return "sıfırlandı";
+  if (ms <= now) return L.wasReset;
   const d = new Date(ms);
-  return `${DAY_NAMES[d.getDay()]} ${pad(d.getHours())}:${pad(d.getMinutes())}'da sıfırlanır`;
+  return L.resetsAt(L.days[d.getDay()], `${pad(d.getHours())}:${pad(d.getMinutes())}`);
 }
 
 function ago(ms, now) {
   const m = Math.round(Math.max(0, now - ms) / 60000);
-  if (m < 1) return "şimdi";
-  if (m < 60) return `${m} dk`;
-  return m < 2880 ? `${Math.round(m / 60)} sa` : `${Math.round(m / 1440)} gün`;
+  if (m < 1) return L.now;
+  if (m < 60) return L.minutesAgo(m);
+  return m < 2880 ? L.hoursAgo(Math.round(m / 60)) : L.daysAgo(Math.round(m / 1440));
 }
 
-const current = (w, now) => (w.resetsAt && w.resetsAt <= now ? { ...w, percent: 0 } : w);
+const current = (w, now) => ({ ...w, label: windowLabel(w.label), percent: w.resetsAt && w.resetsAt <= now ? 0 : w.percent });
 
-const breakdown = (label, t) =>
-  `${label}: giriş ${tokens(t.input)} · çıkış ${tokens(t.output)} · cache yazma ${tokens(t.cacheWrite)} · cache okuma ${tokens(t.cacheRead)} · ${t.requests} istek`;
+const breakdown = (label, t) => L.breakdown(label, t, tokens);
 
 function icon(program, fallback, size, color) {
   const path = program?.icon ?? fallback;
@@ -124,14 +218,14 @@ export default class AgentUsage extends View {
         let r = await exec("node", ["--use-system-ca", script, ...extra], { timeout: 120000 });
         if (r.code !== 0 && /use-system-ca/.test(r.stderr)) r = await exec("node", [script, ...extra], { timeout: 120000 });
         const parsed = JSON.parse(r.stdout || "null");
-        if (!parsed) throw new Error(r.stderr.trim().split("\n")[0] || `node çıkış kodu ${r.code}`);
+        if (!parsed) throw new Error(r.stderr.trim().split("\n")[0] || L.nodeExit(r.code));
         if (parsed.error) throw new Error(parsed.error.split("\n")[0]);
         this.data = parsed;
         this.error = null;
         localStorage.setItem("last", r.stdout);
       } catch (err) {
         const msg = String(err?.message ?? err);
-        this.error = /not found|cannot find|No such file/i.test(msg) ? "node bulunamadı" : msg;
+        this.error = /not found|cannot find|No such file/i.test(msg) ? L.nodeMissing : msg;
       }
       this.loading = false;
       cx.notify();
@@ -191,14 +285,14 @@ export default class AgentUsage extends View {
     return v_flex()
       .id(id)
       .gap(4)
-      .tooltip(`${w.label}: %${pct.toFixed(0)} kullanıldı · ${resetLong(w.resetsAt, now)}${note ? `\n${note}` : ""}`)
+      .tooltip(`${L.used(w.label, L.pct(pct.toFixed(0)), resetLong(w.resetsAt, now))}${note ? `\n${note}` : ""}`)
       .child(h_flex()
         .h(16)
         .gap(6)
         .items_center()
         .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(w.label))
         .child(div().flex_none().text_size(10.5).text_color(t.dim).child(resetShort(w.resetsAt, now)))
-        .child(div().w(34).flex_none().text_right().text_size(11.5).font_medium().text_color(pct >= 80 ? t.blocked : t.foreground).child(`%${pct.toFixed(0)}`)))
+        .child(div().w(34).flex_none().text_right().text_size(11.5).font_medium().text_color(pct >= 80 ? t.blocked : t.foreground).child(L.pct(pct.toFixed(0)))))
       .child(div().w_full().h(5).rounded(3).bg(t.border).overflow_hidden()
         .child(div().h_full().w(`${pct}%`).rounded(3).bg(color)));
   }
@@ -213,20 +307,20 @@ export default class AgentUsage extends View {
     const bars = (src.limits?.bars ?? []).map((w) => current(w, now));
     if (bars.length) {
       const top = Math.max(...bars.map((w) => w.percent));
-      return text(`%${Math.round(top)}`, top >= 80 ? t.blocked : t.foreground);
+      return text(L.pct(Math.round(top)), top >= 80 ? t.blocked : t.foreground);
     }
     if (src.unit === "usd" || src.unit === "tokens") return text(this.amount(src, src.week));
-    if (src.unit === "requests" && src.month) return text(`${src.month.requests} istek`);
+    if (src.unit === "requests" && src.month) return text(L.requests(src.month.requests));
     return src.limits?.error ? text("–") : null;
   }
 
   tip(g, src) {
     const lines = [];
-    if (g.count) lines.push(`${g.count} açık pane`);
-    if (src?.limits?.plan) lines.push(`Plan: ${src.limits.plan}`);
+    if (g.count) lines.push(L.panes(g.count));
+    if (src?.limits?.plan) lines.push(`${L.plan}: ${src.limits.plan}`);
     if (src?.unit === "usd" || src?.unit === "tokens") {
-      lines.push(breakdown("Bugün", src.today), breakdown("7 gün", src.week));
-      if (g.key === "claude") lines.push("Maliyet API liste fiyatıyla tahmindir");
+      lines.push(breakdown(L.today, src.today), breakdown(L.sevenDays, src.week));
+      if (g.key === "claude") lines.push(L.costNote);
     }
     return lines.join("\n");
   }
@@ -237,16 +331,16 @@ export default class AgentUsage extends View {
       .child(div().text_size(10.5).text_color(t.dim).child(label))
       .child(div().truncate().text_size(13).font_medium().text_color(t.foreground).child(value));
     const out = [];
-    if (!src) return [line("Bu ajanın kullanım verisi okunamıyor")];
+    if (!src) return [line(L.unreadable)];
     const bars = src.limits?.bars ?? [];
     const err = src.limits?.error;
-    if (src.unit === "usd" || src.unit === "tokens") out.push(h_flex().gap(8).child(stat("Bugün", this.amount(src, src.today))).child(stat("Bu hafta", this.amount(src, src.week))));
-    if (src.unit === "requests" && src.month) out.push(h_flex().child(stat("Bu ay", `${src.month.requests} istek`)));
-    if (src.limits?.snapshot && src.limits.observedAt) out.push(line(`IDE kaydı, ${ago(src.limits.observedAt, now)} önce`));
-    const note = src.limits?.stale ? "Son başarılı okumadan" : src.limits?.snapshot ? `IDE kaydı, ${ago(src.limits.observedAt, now)} önce` : null;
+    if (src.unit === "usd" || src.unit === "tokens") out.push(h_flex().gap(8).child(stat(L.today, this.amount(src, src.today))).child(stat(L.thisWeek, this.amount(src, src.week))));
+    if (src.unit === "requests" && src.month) out.push(h_flex().child(stat(L.thisMonth, L.requests(src.month.requests))));
+    if (src.limits?.snapshot && src.limits.observedAt) out.push(line(L.ideRecord(ago(src.limits.observedAt, now))));
+    const note = src.limits?.stale ? L.stale : src.limits?.snapshot ? L.ideRecord(ago(src.limits.observedAt, now)) : null;
     out.push(...bars.map((w, i) => this.bar(t, `b-${g.key}-${i}`, w, now, note)));
-    if (err && !bars.length) out.push(line(LIMIT_ERRORS[err] ?? `Limitler okunamadı (${err})`).id(`err-${g.key}`).tooltip(LIMIT_ERRORS[err] ?? err));
-    if (!out.length) out.push(line(NO_DATA[g.key] ?? "Kullanım verisi yok").id(`nodata-${g.key}`).tooltip(NO_DATA[g.key] ?? "Kullanım verisi yok"));
+    if (err && !bars.length) out.push(line(L.errors[err] ?? L.errorOther(err)).id(`err-${g.key}`).tooltip(L.errors[err] ?? err));
+    if (!out.length) out.push(line(L.noData[g.key] ?? L.noUsage).id(`nodata-${g.key}`).tooltip(L.noData[g.key] ?? L.noUsage));
     return out;
   }
 
@@ -291,15 +385,17 @@ export default class AgentUsage extends View {
 
   rail(t, groups) {
     const now = Date.now();
+    useLanguage(this.data);
     const g = groups.find((x) => this.data?.agents?.[x.key]?.limits?.bars?.length);
     const bars = (g ? this.data.agents[g.key].limits.bars : []).slice(0, 2).map((w) => current(w, now));
     const name = g ? SOURCES[g.key]?.name ?? g.key : "";
-    const cell = (id, x) => div().id(id).text_size(10.5).text_color(x.percent >= 80 ? t.blocked : t.muted).tooltip(`${name} · ${x.label}`).child(`${Math.round(x.percent)}%`);
+    const cell = (id, x) => div().id(id).text_size(10.5).text_color(x.percent >= 80 ? t.blocked : t.muted).tooltip(`${name} · ${x.label}`).child(L.pct(Math.round(x.percent)));
     return v_flex().size_full().bg(t.chrome).border_t(1).border_color(t.border).items_center().pt(8).gap(4)
       .children(bars.length ? bars.map((x, i) => cell(`rail-${i}`, x)) : [div().text_size(10.5).text_color(t.muted).child("–")]);
   }
 
   render(_cx) {
+    useLanguage(this.data);
     const t = theme();
     const now = Date.now();
     const groups = this.groups();
@@ -325,12 +421,12 @@ export default class AgentUsage extends View {
         .text_color(t.dim)
         .cursor_pointer()
         .hover((s) => s.text_color(t.foreground))
-        .tooltip("Yenilemek için tıkla")
+        .tooltip(L.refresh)
         .on_click((_e, cx) => this.refresh(cx, true))
         .child(div().flex_1().text_size(12).font_medium().child("Usage"))
         .child(status))
       .when(Boolean(this.error), (el) => el.child(div().px(4).truncate().text_size(10.5).text_color(t.blocked).tooltip(this.error).child(this.error)))
-      .when(groups.length === 0 && !this.error, (el) => el.child(div().px(4).text_size(10.5).text_color(t.dim).child(this.loading ? "Okunuyor…" : "Ajan bulunamadı")))
+      .when(groups.length === 0 && !this.error, (el) => el.child(div().px(4).text_size(10.5).text_color(t.dim).child(this.loading ? L.loading : L.none)))
       .child(v_flex()
         .id("usage-list")
         .flex_1()
